@@ -1,0 +1,16 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "5050:5050"
+    environment:
+      - PORT=5050
+      - ENABLE_VIRTUAL_TWIN=true
+    volumes:
+      - safe_ride_data:/app/backend/data
+    restart: unless-stopped
+
+volumes:
+  safe_ride_data:

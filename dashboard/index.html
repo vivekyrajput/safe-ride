@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SAFE-RIDE | IoT Accident Monitoring Dashboard</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root {
+      --bg: #0b1220;
+      --card: #121c30;
+      --border: #243351;
+      --text: #e6eefc;
+      --muted: #8ea3c7;
+      --green: #22c55e;
+      --red: #ef4444;
+      --amber: #f59e0b;
+      --blue: #3b82f6;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 20px;
+    }
+    .container { max-width: 1200px; margin: 0 auto; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    h1 { margin: 0; font-size: 1.5rem; letter-spacing: 0.4px; }
+    .subtitle { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
+    .badges { display: flex; gap: 8px; flex-wrap: wrap; }
+    .badge {
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--card);
+    }
+    .badge.ok { border-color: var(--green); color: var(--green); }
+    .badge.warn { border-color: var(--amber); color: var(--amber); }
+    .badge.danger { border-color: var(--red); color: var(--red); }
+    .badge.info { border-color: var(--blue); color: #93c5fd; }
+
+    .alert-banner {
+      display: none;
+      background: rgba(239, 68, 68, 0.16);
+      border: 2px solid var(--red);
+      border-radius: 12px;
+      padding: 16px 20px;
+      margin-bottom: 18px;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .alert-banner.visible { display: flex; flex-wrap: wrap; }
+    .alert-title { font-size: 1.15rem; font-weight: 700; color: #fecaca; }
+    .alert-meta { color: #fca5a5; font-size: 0.9rem; margin-top: 4px; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .card-label { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.6px; }
+    .card-value { font-size: 1.55rem; font-weight: 700; margin-top: 8px; }
+    .card-sub { color: var(--muted); font-size: 0.85rem; margin-top: 6px; }
+
+    .two-col {
+      display: grid;
+      grid-template-columns: 1.3fr 1fr;
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    @media (max-width: 900px) { .two-col { grid-template-columns: 1fr; } }
+
+    #map {
+      height: 300px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #0d1627;
+      margin-top: 10px;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    button {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: #1a2844;
+      color: var(--text);
+      padding: 9px 13px;
+      border-radius: 8px;
+      font-size: 0.86rem;
+      font-weight: 600;
+    }
+    button:hover { background: #24375c; }
+    button.danger { background: #7f1d1d; border-color: var(--red); }
+    button.danger:hover { background: #991b1b; }
+    button.warn { background: #78350f; border-color: var(--amber); }
+    button.ok { background: #14532d; border-color: var(--green); }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 10px;
+      font-size: 0.88rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    th { color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; }
+    .table-wrap { overflow-x: auto; }
+    a { color: #60a5fa; }
+    .cmd-status { margin-top: 10px; font-size: 0.85rem; color: var(--muted); min-height: 1.2em; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>SAFE-RIDE IoT Monitoring Dashboard</h1>
+        <div class="subtitle">AI-Assisted Smart Accident Detection, Verification &amp; Emergency Response</div>
+      </div>
+      <div class="badges">
+        <span id="badge-state" class="badge warn">STATE: OFFLINE</span>
+        <span id="badge-mpu" class="badge info">MPU: MOCK_HARDCODED</span>
+        <span id="badge-wifi" class="badge warn">WIFI: OFFLINE</span>
+      </div>
+    </header>
+
+    <div id="alert-banner" class="alert-banner">
+      <div>
+        <div id="alert-title" class="alert-title">EMERGENCY ALERT ACTIVE</div>
+        <div id="alert-meta" class="alert-meta">Waiting for coordinates...</div>
+      </div>
+      <div>
+        <button class="ok" onclick="ackAlert()">Acknowledge Alert</button>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <div class="card-label">Device State</div>
+        <div id="val-state" class="card-value">OFFLINE</div>
+        <div id="sub-countdown" class="card-sub">No active countdown</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Acceleration (Live / Peak)</div>
+        <div id="val-accel" class="card-value">1.00 g</div>
+        <div id="sub-accel" class="card-sub">Peak: 0.00 g | Axes: 0.00, 0.00, 1.00</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Gyroscope (Live / Peak)</div>
+        <div id="val-gyro" class="card-value">0.0 dps</div>
+        <div id="sub-gyro" class="card-sub">Peak: 0.0 dps | Scenario: NORMAL</div>
+      </div>
+      <div class="card">
+        <div class="card-label">GPS Coordinates</div>
+        <div id="val-gps" class="card-value" style="font-size:1.15rem;">28.613900, 77.209000</div>
+        <div id="sub-gps" class="card-sub">Waiting for NEO-6M fix...</div>
+      </div>
+    </div>
+
+    <div class="two-col">
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <div class="card-label">Accident Location Map</div>
+          <a id="maps-link" href="https://maps.google.com/?q=28.613900,77.209000" target="_blank" rel="noopener">Open in Google Maps</a>
+        </div>
+        <div id="map"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-label">Test &amp; Hardcoded MPU Simulation Controls</div>
+        <p class="card-sub" style="margin-top:8px;">
+          Without a physical MPU6050 sensor, you can remotely trigger the ESP32's hardcoded sensor profiles or test the dashboard locally.
+        </p>
+        <div class="controls">
+          <button class="danger" onclick="sendCommand('impact')">Send Hardcoded Impact (ESP32)</button>
+          <button class="warn" onclick="sendCommand('pothole')">Test Pothole (False Alarm)</button>
+          <button class="warn" onclick="sendCommand('brake')">Test Hard Brake (False Alarm)</button>
+          <button class="danger" onclick="sendCommand('sos')">Trigger SOS (ESP32)</button>
+          <button class="ok" onclick="sendCommand('cancel')">Cancel Countdown</button>
+          <button onclick="sendCommand('reset')">Reset ESP32</button>
+        </div>
+        <hr style="border-color: var(--border); margin: 14px 0;">
+        <div class="card-label">Dashboard Local Demo (No ESP32 Required)</div>
+        <div class="controls">
+          <button class="danger" onclick="simulateLocalAlert()">Simulate Local Crash Event</button>
+          <button onclick="clearHistory()">Clear History</button>
+        </div>
+        <div id="cmd-status" class="cmd-status"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <div class="card-label">Digital Black Box Event History</div>
+        <div id="sub-blackbox" class="card-sub">ESP32 Stored: 0 | Pending Offline Sync: 0</div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Status</th>
+              <th>Peak Accel</th>
+              <th>Peak Gyro</th>
+              <th>GPS Location</th>
+              <th>MPU Mode</th>
+              <th>Connectivity</th>
+            </tr>
+          </thead>
+          <tbody id="history-body">
+            <tr><td colspan="7" style="color:var(--muted);">No events recorded yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    let map = null;
+    let marker = null;
+
+    function initMap(lat, lon) {
+      if (typeof L === 'undefined') {
+        document.getElementById('map').innerHTML =
+          '<div style="padding:20px;color:#8ea3c7;">Map tiles unavailable offline. Coordinates: ' +
+          lat.toFixed(6) + ', ' + lon.toFixed(6) + '</div>';
+        return;
+      }
+      map = L.map('map').setView([lat, lon], 15);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap'
+      }).addTo(map);
+      marker = L.marker([lat, lon]).addTo(map);
+    }
+
+    function updateMap(lat, lon) {
+      const link = document.getElementById('maps-link');
+      link.href = `https://maps.google.com/?q=${lat.toFixed(6)},${lon.toFixed(6)}`;
+      if (!map) {
+        initMap(lat, lon);
+      } else if (marker) {
+        marker.setLatLng([lat, lon]);
+        map.panTo([lat, lon]);
+      }
+    }
+
+    function stateBadgeClass(state) {
+      if (state === 'MONITORING') return 'ok';
+      if (state === 'ALERT_SENT' || state === 'COUNTDOWN') return 'danger';
+      return 'warn';
+    }
+
+    async function refreshState() {
+      try {
+        const res = await fetch('/api/state');
+        const data = await res.json();
+        const t = data.telemetry || {};
+        const state = t.state || 'OFFLINE';
+
+        const badgeState = document.getElementById('badge-state');
+        badgeState.textContent = 'STATE: ' + state;
+        badgeState.className = 'badge ' + stateBadgeClass(state);
+
+        document.getElementById('badge-mpu').textContent = 'MPU: ' + (t.mpu_mode || 'MOCK_HARDCODED');
+
+        const badgeWifi = document.getElementById('badge-wifi');
+        const online = Boolean(t.wifi_online);
+        badgeWifi.textContent = 'WIFI: ' + (online ? 'ONLINE' : 'OFFLINE');
+        badgeWifi.className = 'badge ' + (online ? 'ok' : 'warn');
+
+        document.getElementById('val-state').textContent = state;
+        document.getElementById('sub-countdown').textContent =
+          t.countdown_ms > 0
+            ? `Countdown remaining: ${(t.countdown_ms / 1000).toFixed(1)} s`
+            : `Last update: ${t.timestamp || '--'}`;
+
+        document.getElementById('val-accel').textContent = `${Number(t.accel_g || 0).toFixed(2)} g`;
+        document.getElementById('sub-accel').textContent =
+          `Peak: ${Number(t.peak_accel_g || 0).toFixed(2)} g | Axes: ${Number(t.ax || 0).toFixed(2)}, ${Number(t.ay || 0).toFixed(2)}, ${Number(t.az || 0).toFixed(2)}`;
+
+        document.getElementById('val-gyro').textContent = `${Number(t.gyro_dps || 0).toFixed(1)} dps`;
+        document.getElementById('sub-gyro').textContent =
+          `Peak: ${Number(t.peak_gyro_dps || 0).toFixed(1)} dps | Scenario: ${t.mock_scenario || 'NORMAL'}`;
+
+        const lat = Number(t.latitude || 28.6139);
+        const lon = Number(t.longitude || 77.2090);
+        document.getElementById('val-gps').textContent = `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
+        document.getElementById('sub-gps').textContent =
+          t.gps_fix ? 'NEO-6M Live Satellite Fix' : (t.gps_fallback ? 'Indoor Fallback Coordinates (No GPS Fix)' : 'No GPS Fix');
+
+        updateMap(lat, lon);
+
+        document.getElementById('sub-blackbox').textContent =
+          `ESP32 Stored: ${t.blackbox_total || 0} | Pending Offline Sync: ${t.blackbox_pending || 0}`;
+
+        const banner = document.getElementById('alert-banner');
+        if (data.active_alert) {
+          const a = data.active_alert;
+          banner.classList.add('visible');
+          document.getElementById('alert-title').textContent =
+            `EMERGENCY: ${a.alert_status} DETECTED`;
+          document.getElementById('alert-meta').textContent =
+            `Time: ${a.timestamp || a.received_at} | Location: ${Number(a.latitude).toFixed(6)}, ${Number(a.longitude).toFixed(6)} | Peak: ${Number(a.peak_accel_g || 0).toFixed(2)}g / ${Number(a.peak_gyro_dps || 0).toFixed(1)} dps`;
+        } else {
+          banner.classList.remove('visible');
+        }
+
+        const tbody = document.getElementById('history-body');
+        const history = data.history || [];
+        if (history.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="7" style="color:var(--muted);">No events recorded yet.</td></tr>';
+        } else {
+          tbody.innerHTML = history.map(h => `
+            <tr>
+              <td>${h.timestamp || h.received_at || '--'}</td>
+              <td><strong>${h.alert_status || 'EVENT'}</strong></td>
+              <td>${Number(h.peak_accel_g || 0).toFixed(2)} g</td>
+              <td>${Number(h.peak_gyro_dps || 0).toFixed(1)} dps</td>
+              <td>${Number(h.latitude || 0).toFixed(5)}, ${Number(h.longitude || 0).toFixed(5)} ${h.gps_fix ? '(Fix)' : '(Fallback)'}</td>
+              <td>${h.mpu_mode || '--'}</td>
+              <td>${h.connectivity || '--'}</td>
+            </tr>
+          `).join('');
+        }
+      } catch (err) {
+        console.error('Failed to poll /api/state:', err);
+      }
+    }
+
+    async function sendCommand(command) {
+      const statusEl = document.getElementById('cmd-status');
+      const res = await fetch('/api/command', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ command })
+      });
+      const data = await res.json();
+      statusEl.textContent = data.ok
+        ? `Queued '${command}' -> ESP32 will execute on next telemetry poll (<= 2s).`
+        : `Error: ${data.error}`;
+      refreshState();
+    }
+
+    async function simulateLocalAlert() {
+      await fetch('/api/alert', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          timestamp: new Date().toLocaleTimeString(),
+          latitude: 28.613900,
+          longitude: 77.209000,
+          gps_fix: false,
+          gps_fallback: true,
+          peak_accel_g: 4.92,
+          peak_gyro_dps: 316.5,
+          alert_status: 'ALERT_SENT',
+          connectivity: 'ONLINE',
+          mpu_mode: 'MOCK_HARDCODED'
+        })
+      });
+      document.getElementById('cmd-status').textContent = 'Simulated local crash alert logged to dashboard.';
+      refreshState();
+    }
+
+    async function ackAlert() {
+      await fetch('/api/ack', { method: 'POST', body: '{}' });
+      refreshState();
+    }
+
+    async function clearHistory() {
+      await fetch('/api/clear', { method: 'POST', body: '{}' });
+      refreshState();
+    }
+
+    refreshState();
+    setInterval(refreshState, 1500);
+  </script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: safe-ride-backend
+    runtime: node
+    rootDir: backend
+    plan: free
+    buildCommand: npm install
+    startCommand: node server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: ENABLE_VIRTUAL_TWIN
+        value: "false"
